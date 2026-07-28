@@ -62,10 +62,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         os.makedirs(os.path.join(_settings.STORAGE_BASE_DIR, sub), exist_ok=True)
     logger.info("Storage directories ready.")
 
+    # Start the APScheduler
+    from app.services.scheduler import start_scheduler, stop_scheduler
+    start_scheduler()
+
     yield
 
     # ── Shutdown ──────────────────────────────────────────────────────────────
     logger.info("Shutting down %s", _settings.APP_NAME)
+    stop_scheduler()
     engine.dispose()
     logger.info("Database connections closed.")
 
