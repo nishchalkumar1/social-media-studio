@@ -146,11 +146,16 @@ def create_app() -> FastAPI:
 
     # ── Routers ───────────────────────────────────────────────────────────────
 
-    from app.api import campaigns, webhooks  # noqa: PLC0415
+    from app.api import campaigns, webhooks, auth  # noqa: PLC0415
     application.include_router(
         campaigns.router,
         prefix="/campaigns",
         tags=["Campaigns"],
+    )
+    application.include_router(
+        auth.router,
+        prefix="/auth",
+        tags=["Auth"],
     )
     application.include_router(
         webhooks.router,
