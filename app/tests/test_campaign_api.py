@@ -66,10 +66,10 @@ def test_create_campaign_returns_id(client):
     assert len(data["id"]) > 0
 
 
-def test_create_campaign_initial_status_is_processing(client):
-    """Newly created campaign must have status='processing' (captions being generated)."""
+def test_create_campaign_initial_status_is_scheduled(client):
+    """Newly created campaign must have status='scheduled' (captions and images generated)."""
     response = client.post("/campaigns", data=_campaign_form())
-    assert response.json()["status"] == "processing"
+    assert response.json()["status"] == "scheduled"
 
 
 def test_create_campaign_platforms_persisted(client):
@@ -192,7 +192,7 @@ def test_get_campaign_status(client):
     assert response.status_code == 200
     data = response.json()
     assert data["id"] == cid
-    assert data["status"] == "processing"
+    assert data["status"] == "scheduled"
     assert "updated_at" in data
 
 
@@ -213,12 +213,12 @@ def test_get_campaign_preview_shape(client):
 
 # ── POST /campaigns/{id}/publish ──────────────────────────────────────────────
 
-def test_trigger_publish_on_processing_returns_409(client):
-    """Triggering publish on a processing campaign must return 409 Conflict."""
+def test_trigger_publish_on_scheduled_returns_202(client):
+    """Triggering publish on a scheduled campaign must return 202 Accepted."""
     create_resp = client.post("/campaigns", data=_campaign_form())
     cid = create_resp.json()["id"]
     response = client.post(f"/campaigns/{cid}/publish")
-    assert response.status_code == 409
+    assert response.status_code == 202
 
 
 # ── CampaignService Unit Tests ────────────────────────────────────────────────

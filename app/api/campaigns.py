@@ -101,14 +101,15 @@ def create_campaign(
     Flow:
         1. Validate and persist campaign (DRAFT)
         2. Save uploaded source image
-        3. Generate AI captions → PROCESSING
-        4. Store captions on campaign
-        (Stage 3 adds image variants then transitions to SCHEDULED)
+        3. PROCESSING: generate AI captions
+        4. PROCESSING: generate image variants (if image uploaded)
+        5. SCHEDULED: ready for the scheduler to pick up
     """
     from datetime import datetime
     from app.schemas.campaign import CampaignCreate
     from app.services.caption_service import CaptionService
-    from app.core.exceptions import CaptionGenerationError
+    from app.services.image_service import ImageService
+    from app.core.exceptions import CaptionGenerationError, ImageProcessingError
 
     # ── Parse and validate form fields ────────────────────────────────────────
     try:
@@ -159,8 +160,7 @@ def create_campaign(
         campaign = service.set_source_image_path(campaign.id, dest_path)
         logger.info("Source image saved: %s", dest_path)
 
-    # ── Caption generation ────────────────────────────────────────────────────
-    # Transition to PROCESSING before calling the AI provider
+    # ── Step 1: Caption generation ────────────────────────────────────────────
     service.transition_status(campaign.id, CampaignStatus.PROCESSING)
 
     try:
@@ -175,7 +175,6 @@ def create_campaign(
             campaign.id, platform_list,
         )
     except CaptionGenerationError as exc:
-        # Caption failure moves campaign to FAILED so the user knows
         logger.error("Caption generation failed for campaign_id=%s: %s", campaign.id, exc)
         service.transition_status(campaign.id, CampaignStatus.FAILED)
         raise HTTPException(
@@ -183,8 +182,39 @@ def create_campaign(
             detail=f"Caption generation failed: {exc}",
         )
 
-    # Stage 3 will add image variant generation here, then transition to SCHEDULED.
-    # For now, campaign stays in PROCESSING after this endpoint returns.
+    # ── Step 2: Image variant generation ─────────────────────────────────────
+    # Non-fatal: if the source image is missing or broken, log a warning and
+    # continue. The campaign still becomes SCHEDULED; image variants can be
+    # regenerated later without re-running the full caption pipeline.
+    if campaign.source_image_path and os.path.exists(campaign.source_image_path):
+        try:
+            image_svc = ImageService(settings=settings)
+            variant_paths = image_svc.generate_variants(
+                source_path=campaign.source_image_path,
+                campaign_id=campaign.id,
+                platforms=platform_list,
+            )
+            logger.info(
+                "Image variants generated for campaign_id=%s: %s",
+                campaign.id,
+                list(variant_paths.keys()),
+            )
+        except ImageProcessingError as exc:
+            # Warning, not error — campaign proceeds to SCHEDULED
+            logger.warning(
+                "Image variant generation failed for campaign_id=%s (non-fatal): %s",
+                campaign.id,
+                exc,
+            )
+    else:
+        logger.info(
+            "No source image for campaign_id=%s — skipping variant generation.",
+            campaign.id,
+        )
+
+    # ── Step 3: Transition to SCHEDULED ───────────────────────────────────────
+    # Both caption + image steps complete. Campaign is ready for the scheduler.
+    service.transition_status(campaign.id, CampaignStatus.SCHEDULED)
 
     return _build_campaign_response(service.get_by_id(campaign.id))
 
