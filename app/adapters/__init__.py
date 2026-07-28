@@ -1,1 +1,3 @@
-"""app/adapters package."""
+"""
+app/adapters/__init__.py
+"""
