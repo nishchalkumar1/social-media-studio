@@ -41,8 +41,16 @@ def create_ai_provider(settings: Settings) -> AIProvider:
         from app.services.ai_providers.openai_provider import OpenAIProvider
         return OpenAIProvider(api_key=settings.OPENAI_API_KEY)
 
+    elif provider_name == "mock":
+        from app.services.ai_providers.mock import MockProvider
+        return MockProvider()
+
+    elif provider_name == "groq":
+        from app.services.ai_providers.groq_provider import GroqProvider
+        return GroqProvider(api_key=settings.GROQ_API_KEY)
+
     else:
         raise ValueError(
             f"Unknown AI provider: '{provider_name}'. "
-            f"Set AI_PROVIDER to 'gemini' or 'openai' in your .env file."
+            f"Set AI_PROVIDER to 'gemini', 'openai', or 'mock' in your .env file."
         )

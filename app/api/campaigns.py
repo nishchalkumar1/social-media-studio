@@ -393,3 +393,18 @@ def _run_publish_task(campaign_id: str, settings: AppSettings):
         pub_service.publish_campaign(campaign_id, dummy_token)
     finally:
         db.close()
+
+@router.delete(
+    "/{campaign_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a campaign",
+)
+def delete_campaign(campaign_id: str, db: DbSession):
+    """Delete a campaign and its associated records."""
+    service = CampaignService(db)
+    try:
+        service.delete_campaign(campaign_id)
+    except Exception as e:
+        # Note: CampaignNotFoundError is automatically caught by a global handler
+        # if configured, otherwise we could catch it explicitly here.
+        raise

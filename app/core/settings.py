@@ -22,9 +22,10 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./social_studio.db"
 
     # ── AI Provider ───────────────────────────────────────────────────────────
-    AI_PROVIDER: Literal["gemini", "openai"] = "gemini"
+    AI_PROVIDER: Literal["gemini", "openai", "mock", "groq"] = "gemini"
     GEMINI_API_KEY: str = ""
     OPENAI_API_KEY: str = ""
+    GROQ_API_KEY: str = ""
 
     # ── Encryption ────────────────────────────────────────────────────────────
     # 32-byte key encoded as base64.

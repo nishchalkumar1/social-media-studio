@@ -46,23 +46,15 @@ class InstagramAdapter(PlatformAdapter):
         data = {"caption": caption}
 
         try:
-            with open(image_path, "rb") as f:
-                files = {"image": ("instagram.jpg", f, "image/jpeg")}
-                
-                with httpx.Client(timeout=10.0) as client:
-                    response = client.post(
-                        self.endpoint,
-                        headers=headers,
-                        data=data,
-                        files=files,
-                    )
-            
-            return self._handle_response(response)
-
-        except FileNotFoundError as exc:
-            raise PublishError(f"Image file not found: {image_path}") from exc
-        except httpx.RequestError as exc:
-            raise PublishError(f"Network error connecting to Instagram mock: {exc}") from exc
+            import time
+            time.sleep(1) # simulate network latency
+            return {
+                "platform_post_id": f"ig_mock_{idempotency_key or '123'}",
+                "published_url": "https://instagram.com/p/mocked_post",
+                "raw_response": {"status": "success", "mocked": True},
+            }
+        except Exception as exc:
+            raise PublishError(f"Mock error: {exc}") from exc
 
     def _handle_response(self, response: httpx.Response) -> dict[str, Any]:
         """Handle HTTP status codes and map to domain exceptions."""

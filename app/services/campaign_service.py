@@ -186,3 +186,12 @@ class CampaignService:
         self._db.commit()
         self._db.refresh(campaign)
         return campaign
+
+    # ── Delete ────────────────────────────────────────────────────────────────
+
+    def delete_campaign(self, campaign_id: str) -> None:
+        """Delete a campaign and its associated records."""
+        campaign = self.get_by_id(campaign_id)
+        self._db.delete(campaign)
+        self._db.commit()
+        logger.info("Campaign deleted: id=%s", campaign_id)

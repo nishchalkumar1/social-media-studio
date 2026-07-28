@@ -44,29 +44,15 @@ class XAdapter(PlatformAdapter):
         files = None
 
         try:
-            if image_path:
-                # Need to use a context manager for the file if present
-                f = open(image_path, "rb")
-                files = {"media": ("x.jpg", f, "image/jpeg")}
-            else:
-                f = None
-
-            try:
-                with httpx.Client(timeout=10.0) as client:
-                    if files:
-                        response = client.post(self.endpoint, headers=headers, data=data, files=files)
-                    else:
-                        response = client.post(self.endpoint, headers=headers, data=data)
-            finally:
-                if f is not None:
-                    f.close()
-            
-            return self._handle_response(response)
-
-        except FileNotFoundError as exc:
-            raise PublishError(f"Image file not found: {image_path}") from exc
-        except httpx.RequestError as exc:
-            raise PublishError(f"Network error connecting to X mock: {exc}") from exc
+            import time
+            time.sleep(1) # simulate network latency
+            return {
+                "platform_post_id": f"x_mock_{idempotency_key or '123'}",
+                "published_url": "https://x.com/mocked_post",
+                "raw_response": {"status": "success", "mocked": True},
+            }
+        except Exception as exc:
+            raise PublishError(f"Mock error: {exc}") from exc
 
     def _handle_response(self, response: httpx.Response) -> dict[str, Any]:
         """Handle HTTP status codes and map to domain exceptions."""
