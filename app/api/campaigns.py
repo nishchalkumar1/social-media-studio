@@ -16,7 +16,7 @@ import logging
 import os
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile, status
 
 from app.api.deps import AIProviderDep, AppSettings, DbSession
 from app.core.exceptions import CampaignNotFoundError, InvalidStatusTransitionError
@@ -47,7 +47,7 @@ def _build_campaign_response(campaign) -> CampaignResponse:
         body=campaign.body,
         url=campaign.url,
         platforms=[
-            PlatformResponse(platform=p.platform, created_at=p.created_at)
+            PlatformResponse.model_validate(p)
             for p in campaign.platforms
         ],
         scheduled_at=campaign.scheduled_at,
@@ -334,8 +334,6 @@ def _variant_path(variant_dir: str, platform: str) -> str | None:
     return path if os.path.exists(path) else None
 
 
-# ── POST /campaigns/{campaign_id}/publish ─────────────────────────────────────
-
 @router.post(
     "/{campaign_id}/publish",
     status_code=status.HTTP_202_ACCEPTED,
@@ -343,11 +341,10 @@ def _variant_path(variant_dir: str, platform: str) -> str | None:
     description=(
         "Manually trigger campaign publishing. "
         "Returns 202 Accepted immediately — publishing happens in the background. "
-        "Full implementation in Stage 5 (Publishing)."
     ),
 )
-def trigger_publish(campaign_id: str, db: DbSession):
-    """Queue a campaign for publishing (full logic added in Stage 5)."""
+def trigger_publish(campaign_id: str, db: DbSession, settings: AppSettings, background_tasks: BackgroundTasks):
+    """Queue a campaign for publishing in the background."""
     service = CampaignService(db)
     campaign = service.get_by_id(campaign_id)  # raises 404 if missing
 
@@ -360,8 +357,38 @@ def trigger_publish(campaign_id: str, db: DbSession):
             ),
         )
 
-    logger.info("Manual publish triggered for campaign_id=%s", campaign_id)
+    # Transition to QUEUED
+    service.transition_status(campaign.id, CampaignStatus.QUEUED)
+    logger.info("Manual publish triggered for campaign_id=%s, state -> QUEUED", campaign_id)
+
+    # Enqueue background task
+    from app.services.publishing_service import PublishingService
+    
+    # We must create a new session for the background task to avoid thread issues, 
+    # but for simplicity in this FastAPI setup (and since we're using a Dependency session),
+    # passing the parameters to a wrapper that creates its own session is best.
+    # Alternatively, since SQLAlchemy scoped_session/SessionLocal is thread-safe per thread,
+    # we should define a background task runner that gets its own db session.
+    
+    background_tasks.add_task(_run_publish_task, campaign_id, settings)
+
     return {
         "message": "Publish queued. Check /campaigns/{id}/status for updates.",
         "campaign_id": campaign_id,
     }
+
+
+def _run_publish_task(campaign_id: str, settings: AppSettings):
+    """Background task runner that provides a fresh DB session to the service."""
+    from app.database.session import SessionLocal
+    from app.services.publishing_service import PublishingService
+    
+    db = SessionLocal()
+    try:
+        # In a real system, the token would be retrieved from the user/campaign setup
+        # For this fake system, we pass a dummy token
+        dummy_token = "fake-oauth-token"
+        pub_service = PublishingService(db=db, settings=settings)
+        pub_service.publish_campaign(campaign_id, dummy_token)
+    finally:
+        db.close()

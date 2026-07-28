@@ -21,6 +21,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    Integer,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -149,10 +150,26 @@ class CampaignPlatform(Base):
         index=True,
     )
     platform: Mapped[str] = mapped_column(String(50), nullable=False)
+
+    # ── Publish Result Fields ─────────────────────────────────────────────────
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    platform_post_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    published_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
     )
 
     # ── Relationships ─────────────────────────────────────────────────────────

@@ -69,7 +69,15 @@ class CampaignCreate(BaseModel):
 class PlatformResponse(BaseModel):
     """Single platform entry in a campaign response."""
     platform: str
+    status: str
+    platform_post_id: str | None = None
+    published_url: str | None = None
+    attempt_number: int
+    http_status: int | None = None
+    latency_ms: int | None = None
+    error_message: str | None = None
     created_at: datetime
+    updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
