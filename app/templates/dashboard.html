@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Social Media Studio</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; }
+        .card-campaign { transition: transform 0.2s; }
+        .card-campaign:hover { transform: translateY(-5px); box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .img-preview { max-width: 100%; max-height: 200px; object-fit: contain; display: none; margin-top: 10px; border-radius: 5px; }
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 1055; }
+    </style>
+</head>
+<body>
+
+    <!-- Navbar -->
+    <nav class="navbar navbar-dark bg-dark mb-4 shadow-sm">
+        <div class="container">
+            <span class="navbar-brand mb-0 h1">Social Media Studio</span>
+            <div class="d-flex align-items-center text-white">
+                <span class="me-2">Backend Status:</span>
+                <span id="healthBadge" class="badge bg-secondary rounded-pill">Checking...</span>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="row">
+            <!-- Sidebar: Create Campaign -->
+            <div class="col-lg-4 mb-4">
+                <div class="card shadow-sm border-0 sticky-top" style="top: 20px;">
+                    <div class="card-header bg-primary text-white border-0">
+                        <h5 class="card-title mb-0">Create Campaign</h5>
+                    </div>
+                    <div class="card-body">
+                        <form id="createCampaignForm">
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-bold">Title</label>
+                                <input type="text" class="form-control" name="title" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-bold">Blog URL</label>
+                                <input type="url" class="form-control" name="url" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-bold">Body</label>
+                                <textarea class="form-control" name="body" rows="3" required></textarea>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-bold">Platforms</label>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="platforms" value="instagram" id="platInsta" checked>
+                                    <label class="form-check-label" for="platInsta">Instagram</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="platforms" value="x" id="platX" checked>
+                                    <label class="form-check-label" for="platX">X (Twitter)</label>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-bold">Schedule Date/Time</label>
+                                <!-- Required by the API: ISO format UTC. We will use a local datetime and convert it in JS before sending. -->
+                                <!-- But for FormData it expects a string. The API expects standard ISO 8601. -->
+                                <input type="datetime-local" class="form-control" id="scheduledAtInput" required>
+                                <input type="hidden" name="scheduled_at" id="scheduledAtHidden">
+                            </div>
+                            <div class="mb-4">
+                                <label class="form-label text-muted small fw-bold">Source Image</label>
+                                <input class="form-control" type="file" name="image" id="imageInput" accept="image/*">
+                                <img id="imagePreview" class="img-preview shadow-sm" alt="Image preview">
+                            </div>
+                            <button type="submit" class="btn btn-primary w-100 fw-bold" id="submitBtn">
+                                <span class="spinner-border spinner-border-sm d-none" id="submitSpinner" role="status" aria-hidden="true"></span>
+                                Generate Campaign
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Content: Campaign List Grid -->
+            <div class="col-lg-8">
+                <h4 class="mb-3 text-secondary">Campaigns</h4>
+                <div class="row" id="campaignsGrid">
+                    {% for campaign in campaigns %}
+                    <div class="col-md-6 mb-4 campaign-card-wrapper" data-id="{{ campaign.id }}" data-status="{{ campaign.status }}">
+                        <div class="card h-100 shadow-sm border-0 card-campaign">
+                            <div class="card-body d-flex flex-column">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <h5 class="card-title text-truncate mb-0" title="{{ campaign.title }}">{{ campaign.title }}</h5>
+                                    <span class="badge status-badge rounded-pill ms-2" data-status="{{ campaign.status }}">
+                                        {{ campaign.status | capitalize }}
+                                    </span>
+                                </div>
+                                
+                                <p class="card-text small text-muted mb-2">
+                                    <strong>Platforms:</strong>
+                                    {% for cp in campaign.platforms %}
+                                        <span class="badge bg-light text-dark border">{{ cp.platform | capitalize }}</span>
+                                    {% endfor %}
+                                </p>
+                                
+                                <p class="card-text small text-muted mb-3">
+                                    <strong>Scheduled:</strong> <br>
+                                    {{ campaign.scheduled_at.strftime('%Y-%m-%d %H:%M UTC') }}
+                                </p>
+                                
+                                <div class="mt-auto d-flex gap-2">
+                                    <button class="btn btn-sm btn-outline-secondary flex-grow-1" onclick="openPreview('{{ campaign.id }}')">Preview</button>
+                                    {% if campaign.status in ['scheduled', 'failed'] %}
+                                        <button class="btn btn-sm btn-primary flex-grow-1 publish-btn" onclick="publishNow('{{ campaign.id }}', this)">
+                                            Publish Now
+                                        </button>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="col-12 text-center text-muted py-5" id="emptyState">
+                        <p class="mb-0">No campaigns found. Create one to get started.</p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Preview Modal -->
+    <div class="modal fade" id="previewModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-light border-0">
+                    <h5 class="modal-title fw-bold" id="modalTitle">Loading...</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="modalSpinner" class="text-center py-5">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                    <div id="modalContent" class="d-none">
+                        
+                        <div class="row mb-4">
+                            <!-- Captions -->
+                            <div class="col-md-6">
+                                <h6 class="fw-bold text-secondary text-uppercase small">Captions</h6>
+                                <div id="modalCaptions"></div>
+                            </div>
+                            <!-- Publish Status -->
+                            <div class="col-md-6">
+                                <h6 class="fw-bold text-secondary text-uppercase small">Publishing Status</h6>
+                                <div id="modalStatuses" class="d-flex flex-column gap-2"></div>
+                            </div>
+                        </div>
+
+                        <!-- Images -->
+                        <h6 class="fw-bold text-secondary text-uppercase small">Image Variants</h6>
+                        <div class="row" id="modalImages"></div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast-container">
+        <div id="appToast" class="toast align-items-center text-bg-success border-0" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body" id="toastMessage">Success!</div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // DOM Elements
+        const healthBadge = document.getElementById('healthBadge');
+        const createCampaignForm = document.getElementById('createCampaignForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const submitSpinner = document.getElementById('submitSpinner');
+        const imageInput = document.getElementById('imageInput');
+        const imagePreview = document.getElementById('imagePreview');
+        const scheduledAtInput = document.getElementById('scheduledAtInput');
+        const scheduledAtHidden = document.getElementById('scheduledAtHidden');
+        const campaignsGrid = document.getElementById('campaignsGrid');
+        const emptyState = document.getElementById('emptyState');
+        
+        // Modal elements
+        const previewModal = new bootstrap.Modal(document.getElementById('previewModal'));
+        const modalTitle = document.getElementById('modalTitle');
+        const modalSpinner = document.getElementById('modalSpinner');
+        const modalContent = document.getElementById('modalContent');
+        const modalCaptions = document.getElementById('modalCaptions');
+        const modalStatuses = document.getElementById('modalStatuses');
+        const modalImages = document.getElementById('modalImages');
+
+        // Toast element
+        const appToast = new bootstrap.Toast(document.getElementById('appToast'));
+
+        // --- Utils ---
+
+        function getStatusColorClass(status) {
+            switch(status.toLowerCase()) {
+                case 'draft': return 'bg-secondary';
+                case 'processing': return 'bg-info';
+                case 'scheduled': return 'bg-primary';
+                case 'queued': return 'bg-warning text-dark';
+                case 'publishing': return 'bg-info text-dark';
+                case 'published': return 'bg-success';
+                case 'failed': return 'bg-danger';
+                default: return 'bg-secondary';
+            }
+        }
+
+        function showToast(message, isError = false) {
+            const toastEl = document.getElementById('appToast');
+            toastEl.className = `toast align-items-center border-0 ${isError ? 'text-bg-danger' : 'text-bg-success'}`;
+            document.getElementById('toastMessage').textContent = message;
+            appToast.show();
+        }
+
+        // Apply badge colors on load
+        document.querySelectorAll('.status-badge').forEach(badge => {
+            const status = badge.getAttribute('data-status');
+            badge.className = `badge status-badge rounded-pill ms-2 ${getStatusColorClass(status)}`;
+        });
+
+        // --- Health Check ---
+
+        async function checkHealth() {
+            try {
+                const res = await fetch('/health');
+                if (res.ok) {
+                    healthBadge.textContent = '🟢 Healthy';
+                    healthBadge.className = 'badge bg-success rounded-pill';
+                } else {
+                    throw new Error();
+                }
+            } catch (e) {
+                healthBadge.textContent = '🔴 Offline';
+                healthBadge.className = 'badge bg-danger rounded-pill';
+            }
+        }
+        checkHealth();
+
+        // --- Image Preview ---
+
+        imageInput.addEventListener('change', function() {
+            if (this.files && this.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    imagePreview.src = e.target.result;
+                    imagePreview.style.display = 'block';
+                }
+                reader.readAsDataURL(this.files[0]);
+            } else {
+                imagePreview.style.display = 'none';
+            }
+        });
+
+        // --- Form Submission ---
+
+        createCampaignForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            // Format datetime to ISO string for backend
+            if (scheduledAtInput.value) {
+                const localDate = new Date(scheduledAtInput.value);
+                scheduledAtHidden.value = localDate.toISOString();
+            }
+
+            const formData = new FormData(createCampaignForm);
+            
+            submitBtn.disabled = true;
+            submitSpinner.classList.remove('d-none');
+
+            try {
+                const res = await fetch('/campaigns', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await res.json();
+                
+                if (!res.ok) {
+                    throw new Error(data.detail || 'Failed to create campaign');
+                }
+
+                showToast('Campaign generated successfully!');
+                
+                // Clear form
+                createCampaignForm.reset();
+                imagePreview.style.display = 'none';
+                
+                // Remove empty state if present
+                if (emptyState) emptyState.remove();
+
+                // Build new card dynamically
+                const platformsHtml = data.platforms.map(p => `<span class="badge bg-light text-dark border">${p.platform.charAt(0).toUpperCase() + p.platform.slice(1)}</span>`).join(' ');
+                
+                const scheduledText = new Date(data.scheduled_at).toISOString().replace('T', ' ').substring(0, 16) + ' UTC';
+
+                const cardHtml = `
+                    <div class="col-md-6 mb-4 campaign-card-wrapper" data-id="${data.id}" data-status="${data.status}">
+                        <div class="card h-100 shadow-sm border-0 card-campaign">
+                            <div class="card-body d-flex flex-column">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <h5 class="card-title text-truncate mb-0" title="${data.title}">${data.title}</h5>
+                                    <span class="badge status-badge rounded-pill ms-2 ${getStatusColorClass(data.status)}" data-status="${data.status}">
+                                        ${data.status.charAt(0).toUpperCase() + data.status.slice(1)}
+                                    </span>
+                                </div>
+                                
+                                <p class="card-text small text-muted mb-2">
+                                    <strong>Platforms:</strong>
+                                    ${platformsHtml}
+                                </p>
+                                
+                                <p class="card-text small text-muted mb-3">
+                                    <strong>Scheduled:</strong> <br>
+                                    ${scheduledText}
+                                </p>
+                                
+                                <div class="mt-auto d-flex gap-2">
+                                    <button class="btn btn-sm btn-outline-secondary flex-grow-1" onclick="openPreview('${data.id}')">Preview</button>
+                                    <button class="btn btn-sm btn-primary flex-grow-1 publish-btn" onclick="publishNow('${data.id}', this)">Publish Now</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                // Insert at top of grid
+                campaignsGrid.insertAdjacentHTML('afterbegin', cardHtml);
+
+            } catch (err) {
+                showToast(err.message, true);
+            } finally {
+                submitBtn.disabled = false;
+                submitSpinner.classList.add('d-none');
+            }
+        });
+
+
+        // --- Preview Logic ---
+
+        async function openPreview(id) {
+            modalTitle.textContent = 'Loading...';
+            modalSpinner.classList.remove('d-none');
+            modalContent.classList.add('d-none');
+            modalCaptions.innerHTML = '';
+            modalStatuses.innerHTML = '';
+            modalImages.innerHTML = '';
+            previewModal.show();
+
+            try {
+                const res = await fetch(`/campaigns/${id}/preview`);
+                if (!res.ok) throw new Error('Failed to load preview');
+                const data = await res.json();
+
+                modalTitle.textContent = data.campaign.title;
+
+                // Captions
+                if (data.captions) {
+                    for (const [platform, text] of Object.entries(data.captions)) {
+                        modalCaptions.innerHTML += `
+                            <div class="mb-3 p-3 bg-light rounded border border-light shadow-sm">
+                                <strong class="text-primary">${platform.charAt(0).toUpperCase() + platform.slice(1)}</strong>
+                                <p class="mb-0 mt-2 small text-dark">${text.replace(/\\n/g, '<br>')}</p>
+                            </div>
+                        `;
+                    }
+                } else {
+                    modalCaptions.innerHTML = '<span class="text-muted small">Not generated yet.</span>';
+                }
+
+                // Statuses
+                if (data.publish_status) {
+                    for (const [platform, sdata] of Object.entries(data.publish_status)) {
+                        modalStatuses.innerHTML += `
+                            <div class="p-2 border rounded small shadow-sm">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong class="text-capitalize">${platform}</strong>
+                                    <span class="badge ${getStatusColorClass(sdata.status)}">${sdata.status}</span>
+                                </div>
+                                <div class="text-muted" style="font-size: 0.75rem;">
+                                    Attempt: ${sdata.attempt_number ?? 0} <br>
+                                    ${sdata.published_url ? `<a href="${sdata.published_url}" target="_blank">View Post</a>` : ''}
+                                </div>
+                            </div>
+                        `;
+                    }
+                }
+
+                // Images
+                if (data.images) {
+                    for (const [platform, path] of Object.entries(data.images)) {
+                        if (path) {
+                            // Convert local path to web path since we mounted /storage statically
+                            // e.g. /fake/storage/variants/uuid/instagram.jpg -> /storage/variants/uuid/instagram.jpg
+                            // Our backend returns absolute paths, but since we run locally, we can construct the relative URL.
+                            const webPath = path.substring(path.indexOf('storage'));
+                            
+                            modalImages.innerHTML += `
+                                <div class="col-md-6 mb-3">
+                                    <div class="card border-0 shadow-sm">
+                                        <img src="/${webPath}" class="card-img-top" alt="${platform} variant" style="object-fit: cover; aspect-ratio: 1/1;">
+                                        <div class="card-footer bg-white border-0 text-center py-1">
+                                            <small class="text-muted fw-bold text-capitalize">${platform}</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        }
+                    }
+                }
+
+                modalSpinner.classList.add('d-none');
+                modalContent.classList.remove('d-none');
+
+            } catch(e) {
+                modalSpinner.classList.add('d-none');
+                modalTitle.textContent = 'Error';
+                modalContent.innerHTML = `<div class="alert alert-danger">Could not load campaign preview.</div>`;
+                modalContent.classList.remove('d-none');
+            }
+        }
+
+
+        // --- Publish Now ---
+
+        async function publishNow(id, btn) {
+            btn.disabled = true;
+            const originalText = btn.innerHTML;
+            btn.innerHTML = `<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>`;
+
+            try {
+                const res = await fetch(`/campaigns/${id}/publish`, { method: 'POST' });
+                const data = await res.json();
+                
+                if(!res.ok) throw new Error(data.detail || 'Publish failed');
+
+                showToast('Publish job queued successfully');
+                
+                // Instantly update badge in UI to Queued
+                const card = document.querySelector(`.campaign-card-wrapper[data-id="${id}"]`);
+                if(card) {
+                    card.setAttribute('data-status', 'queued');
+                    const badge = card.querySelector('.status-badge');
+                    badge.textContent = 'Queued';
+                    badge.className = `badge status-badge rounded-pill ms-2 ${getStatusColorClass('queued')}`;
+                    btn.remove(); // Remove publish button since it's queued
+                }
+
+            } catch(err) {
+                showToast(err.message, true);
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+
+        // --- Polling (Auto Refresh) ---
+
+        setInterval(async () => {
+            // Find all cards that might need an update
+            const activeCards = document.querySelectorAll('.campaign-card-wrapper');
+            
+            for (const card of activeCards) {
+                const currentStatus = card.getAttribute('data-status');
+                const id = card.getAttribute('data-id');
+                
+                // Only poll if not in a final state and not draft
+                // Actually, let's poll everything not Published or Failed just in case
+                if (['published', 'failed', 'draft'].includes(currentStatus)) continue;
+
+                try {
+                    const res = await fetch(`/campaigns/${id}/status`);
+                    if(res.ok) {
+                        const data = await res.json();
+                        if (data.status !== currentStatus) {
+                            // Status changed! Update DOM
+                            card.setAttribute('data-status', data.status);
+                            const badge = card.querySelector('.status-badge');
+                            badge.textContent = data.status.charAt(0).toUpperCase() + data.status.slice(1);
+                            badge.className = `badge status-badge rounded-pill ms-2 ${getStatusColorClass(data.status)}`;
+                            
+                            // Hide publish button if it moved past scheduled
+                            if (['queued', 'publishing', 'published'].includes(data.status)) {
+                                const pubBtn = card.querySelector('.publish-btn');
+                                if (pubBtn) pubBtn.remove();
+                            }
+                        }
+                    }
+                } catch(e) {
+                    console.error('Polling error for', id, e);
+                }
+            }
+        }, 5000);
+
+    </script>
+</body>
+</html>

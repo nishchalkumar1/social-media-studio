@@ -18,6 +18,7 @@ from typing import AsyncGenerator
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.core.exceptions import (
     CampaignNotFoundError,
@@ -146,7 +147,12 @@ def create_app() -> FastAPI:
 
     # ── Routers ───────────────────────────────────────────────────────────────
 
-    from app.api import campaigns, webhooks, auth  # noqa: PLC0415
+    from app.api import campaigns, webhooks, auth, ui  # noqa: PLC0415
+    
+    application.include_router(
+        ui.router,
+        tags=["UI"],
+    )
     application.include_router(
         campaigns.router,
         prefix="/campaigns",
@@ -178,6 +184,13 @@ def create_app() -> FastAPI:
             "app": _settings.APP_NAME,
             "version": _settings.APP_VERSION,
         }
+
+    # Mount static assets and storage directory for UI access
+    import os
+    # Ensure static exists
+    os.makedirs(os.path.join(os.path.dirname(__file__), "static"), exist_ok=True)
+    application.mount("/static", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static")), name="static")
+    application.mount("/storage", StaticFiles(directory=_settings.STORAGE_BASE_DIR), name="storage")
 
     logger.info("Application factory complete — routes registered.")
     return application
