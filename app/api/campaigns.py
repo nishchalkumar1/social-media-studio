@@ -373,8 +373,9 @@ def trigger_publish(campaign_id: str, db: DbSession, settings: AppSettings, back
     background_tasks.add_task(_run_publish_task, campaign_id, settings)
 
     return {
-        "message": "Publish queued. Check /campaigns/{id}/status for updates.",
-        "campaign_id": campaign_id,
+        "job_id": campaign_id,
+        "status": "queued",
+        "message": "Campaign scheduled for publishing."
     }
 
 

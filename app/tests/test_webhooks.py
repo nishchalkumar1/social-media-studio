@@ -29,7 +29,7 @@ def generate_signature(payload: dict, secret: str = "test-secret") -> str:
 
 def test_webhook_rejects_missing_signature(webhook_client):
     payload = {"event": "post.status_changed"}
-    response = webhook_client.post("/webhook/platform-callback", json=payload)
+    response = webhook_client.post("/webhook/social", json=payload)
     
     assert response.status_code == 400
     assert "Invalid webhook signature" in response.json()["detail"]
@@ -38,7 +38,7 @@ def test_webhook_rejects_missing_signature(webhook_client):
 def test_webhook_rejects_invalid_signature(webhook_client):
     payload = {"event": "post.status_changed"}
     response = webhook_client.post(
-        "/webhook/platform-callback",
+        "/webhook/social",
         json=payload,
         headers={"X-Hub-Signature-256": "sha256=invalidhash"}
     )
@@ -52,7 +52,7 @@ def test_webhook_accepts_valid_signature_unknown_event(webhook_client):
     signature = generate_signature(payload)
     
     response = webhook_client.post(
-        "/webhook/platform-callback",
+        "/webhook/social",
         content=json.dumps(payload),
         headers={"X-Hub-Signature-256": signature}
     )
@@ -79,7 +79,7 @@ def test_webhook_updates_status(webhook_client, db_session):
     signature = generate_signature(payload)
     
     response = webhook_client.post(
-        "/webhook/platform-callback",
+        "/webhook/social",
         content=json.dumps(payload),
         headers={"X-Hub-Signature-256": signature}
     )

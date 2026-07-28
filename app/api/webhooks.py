@@ -29,7 +29,7 @@ async def verify_signature(request: Request, x_hub_signature_256: Annotated[str 
 
 
 @router.post(
-    "/platform-callback",
+    "/social",
     status_code=status.HTTP_200_OK,
     summary="Platform webhook callback",
     dependencies=[Depends(verify_signature)],

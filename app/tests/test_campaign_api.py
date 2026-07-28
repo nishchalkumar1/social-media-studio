@@ -213,12 +213,19 @@ def test_get_campaign_preview_shape(client):
 
 # ── POST /campaigns/{id}/publish ──────────────────────────────────────────────
 
-def test_trigger_publish_on_scheduled_returns_202(client):
-    """Triggering publish on a scheduled campaign must return 202 Accepted."""
-    create_resp = client.post("/campaigns", data=_campaign_form())
-    cid = create_resp.json()["id"]
-    response = client.post(f"/campaigns/{cid}/publish")
+def test_trigger_publish_on_scheduled_returns_202(client, db_session):
+    """Triggering publish on a scheduled campaign returns 202."""
+    c = Campaign(id="camp_123", title="Test", body="Body", url="http://test.com", scheduled_at=datetime.now(timezone.utc), status=CampaignStatus.SCHEDULED)
+    db_session.add(c)
+    db_session.commit()
+
+    response = client.post("/campaigns/camp_123/publish")
     assert response.status_code == 202
+    
+    data = response.json()
+    assert data["job_id"] == "camp_123"
+    assert data["status"] == "queued"
+    assert "scheduled for publishing" in data["message"]
 
 
 # ── CampaignService Unit Tests ────────────────────────────────────────────────
