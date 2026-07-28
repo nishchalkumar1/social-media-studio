@@ -18,7 +18,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 
-from app.api.deps import AppSettings, DbSession
+from app.api.deps import AIProviderDep, AppSettings, DbSession
 from app.core.exceptions import CampaignNotFoundError, InvalidStatusTransitionError
 from app.models.campaign import CampaignStatus
 from app.schemas.campaign import (
@@ -80,13 +80,14 @@ def _build_campaign_summary(campaign) -> CampaignSummary:
     summary="Create a new campaign",
     description=(
         "Create a campaign from blog content and an optional source image. "
-        "Returns the campaign immediately in 'draft' status. "
-        "Caption generation and image processing happen in the background."
+        "Captions are generated synchronously via the configured AI provider. "
+        "Image variant generation is added in Stage 3."
     ),
 )
 def create_campaign(
     db: DbSession,
     settings: AppSettings,
+    ai_provider: AIProviderDep,
     # ── Form fields (multipart/form-data) ─────────────────────────────────────
     title: Annotated[str, Form(..., description="Blog post title")],
     body: Annotated[str, Form(..., description="Full blog post body")],
@@ -95,11 +96,21 @@ def create_campaign(
     scheduled_at: Annotated[str, Form(..., description="ISO 8601 UTC datetime")],
     image: Annotated[UploadFile | None, File(description="Source image (optional)")] = None,
 ):
-    """Create a campaign. Accepts multipart/form-data so an image can be uploaded."""
+    """Create a campaign. Accepts multipart/form-data so an image can be uploaded.
+
+    Flow:
+        1. Validate and persist campaign (DRAFT)
+        2. Save uploaded source image
+        3. Generate AI captions → PROCESSING
+        4. Store captions on campaign
+        (Stage 3 adds image variants then transitions to SCHEDULED)
+    """
     from datetime import datetime
     from app.schemas.campaign import CampaignCreate
+    from app.services.caption_service import CaptionService
+    from app.core.exceptions import CaptionGenerationError
 
-    # ── Parse form fields into the Pydantic schema ────────────────────────────
+    # ── Parse and validate form fields ────────────────────────────────────────
     try:
         platform_list = json.loads(platforms)
     except (json.JSONDecodeError, ValueError):
@@ -131,9 +142,9 @@ def create_campaign(
         )
 
     service = CampaignService(db)
-    campaign = service.create(payload)
+    campaign = service.create(payload)           # status=DRAFT
 
-    # ── Save uploaded image if provided ───────────────────────────────────────
+    # ── Save uploaded source image ────────────────────────────────────────────
     if image and image.filename:
         upload_dir = os.path.join(settings.STORAGE_BASE_DIR, "uploads", campaign.id)
         os.makedirs(upload_dir, exist_ok=True)
@@ -148,7 +159,34 @@ def create_campaign(
         campaign = service.set_source_image_path(campaign.id, dest_path)
         logger.info("Source image saved: %s", dest_path)
 
-    return _build_campaign_response(campaign)
+    # ── Caption generation ────────────────────────────────────────────────────
+    # Transition to PROCESSING before calling the AI provider
+    service.transition_status(campaign.id, CampaignStatus.PROCESSING)
+
+    try:
+        caption_svc = CaptionService(provider=ai_provider)
+        captions = caption_svc.generate_captions(
+            campaign=campaign,
+            platforms=platform_list,
+        )
+        campaign = service.set_captions(campaign.id, captions)
+        logger.info(
+            "Captions stored for campaign_id=%s platforms=%s",
+            campaign.id, platform_list,
+        )
+    except CaptionGenerationError as exc:
+        # Caption failure moves campaign to FAILED so the user knows
+        logger.error("Caption generation failed for campaign_id=%s: %s", campaign.id, exc)
+        service.transition_status(campaign.id, CampaignStatus.FAILED)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Caption generation failed: {exc}",
+        )
+
+    # Stage 3 will add image variant generation here, then transition to SCHEDULED.
+    # For now, campaign stays in PROCESSING after this endpoint returns.
+
+    return _build_campaign_response(service.get_by_id(campaign.id))
 
 
 # ── GET /campaigns ────────────────────────────────────────────────────────────
